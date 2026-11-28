@@ -64,6 +64,12 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// An artist and their biography (as Qobuz carries it)
+    Artist {
+        id: u64,
+        #[arg(long)]
+        json: bool,
+    },
     /// One-line now-playing
     Now {
         /// Print JSON
@@ -461,6 +467,10 @@ async fn main() {
         Cmd::Ping { json } => {
             let roots = paths::ProfileRoots::resolve(None, None);
             cli::status::ping(cli.host, json, &roots).await
+        }
+        Cmd::Artist { id, json } => {
+            let roots = paths::ProfileRoots::resolve(None, None);
+            cli::transport::artist(cli.host, id, json, &roots).await
         }
         Cmd::Now { json } => {
             let roots = paths::ProfileRoots::resolve(None, None);

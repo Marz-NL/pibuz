@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use qbz_models::{
-    Album, CoreEvent, FrontendAdapter, Playlist, Quality, QueueState, QueueTrack, RepeatMode,
+    Album, Artist, CoreEvent, FrontendAdapter, Playlist, Quality, QueueState, QueueTrack, RepeatMode,
     StreamUrl, Track, TracksContainer,
 };
 use qbz_player::{PlaybackState, Player, QueueManager};
@@ -544,6 +544,14 @@ impl<A: FrontendAdapter + Send + Sync + 'static> QbzCore<A> {
             .get_artist_tracks(artist_id, limit, offset)
             .await
             .map_err(CoreError::Api)
+    }
+
+    /// Get an artist and their biography (`/artist/get`).
+    pub async fn get_artist(&self, artist_id: u64) -> Result<Artist, CoreError> {
+        let client = self.client.read().await;
+        let client = client.as_ref().ok_or(CoreError::NotInitialized)?;
+
+        client.get_artist(artist_id).await.map_err(CoreError::Api)
     }
 
     // ==================== Event Emission ====================

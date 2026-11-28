@@ -29,6 +29,35 @@ pub(crate) async fn now(host: Option<String>, json: bool, roots: &ProfileRoots) 
     }
 }
 
+/// `pibuz artist <ID>`: the name, then the biography as plain text, with its
+/// source (the caller of GET /api/artist).
+pub async fn artist(host: Option<String>, id: u64, json: bool, roots: &ProfileRoots) -> i32 {
+    let client = ApiClient::new(host, roots);
+    match client.get(&format!("/api/artist?id={id}")).await {
+        Ok(v) => {
+            if json {
+                println!("{}", serde_json::to_string(&v).unwrap_or_default());
+                return 0;
+            }
+            println!("{}", v.get("name").and_then(|n| n.as_str()).unwrap_or(""));
+            match v.get("biography").filter(|b| !b.is_null()) {
+                Some(b) => {
+                    if let Some(src) = b.get("source").and_then(|s| s.as_str()) {
+                        println!("({src})");
+                    }
+                    println!("\n{}", b.get("text").and_then(|t| t.as_str()).unwrap_or(""));
+                }
+                None => println!("(no biography)"),
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            e.exit_code()
+        }
+    }
+}
+
 /// `playing · Chick Corea – Spain · 3:12/9:41 · 96kHz/24bit · vol 80%` /
 /// `stopped · queue 14 tracks`.
 fn render_now(v: &Value) -> String {

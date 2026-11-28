@@ -584,8 +584,8 @@ pub struct ArtistAlbums {
 /// Artist biography content
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistBiography {
-    pub(crate) summary: Option<String>,
-    pub(crate) content: Option<String>,
+    pub summary: Option<String>,
+    pub content: Option<String>,
     pub source: Option<String>,
 }
 

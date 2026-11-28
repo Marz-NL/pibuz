@@ -545,6 +545,33 @@ impl QobuzClient {
         Ok(serde_json::from_value(tracks.clone())?)
     }
 
+    /// Get an artist with its biography (`artist/get`, no extra): name,
+    /// picture, album count and the biography Qobuz licenses (summary and
+    /// full text, as HTML, with its source).
+    pub async fn get_artist(&self, artist_id: u64) -> Result<Artist> {
+        let url = endpoints::build_url(paths::ARTIST_GET);
+        let locale = self.locale().await;
+        let http_response = self
+            .signed_get(
+                &url,
+                "artistget",
+                &[("artist_id", artist_id.to_string()), ("lang", locale)],
+            )
+            .await?;
+        let status = http_response.status();
+        log::debug!("[API] get_artist({}) status={}", artist_id, status);
+        if status == StatusCode::NOT_FOUND {
+            return Err(ApiError::ApiResponse(format!("artist {artist_id} not found")));
+        }
+        // Read loosely first: an error envelope must not pass as an empty artist
+        let body: Value = http_response.json().await?;
+        if body.get("id").is_none() {
+            let preview: String = body.to_string().chars().take(300).collect();
+            return Err(ApiError::ApiResponse(format!("unexpected artist response ({status}): {preview}")));
+        }
+        Ok(serde_json::from_value(body)?)
+    }
+
     // === Get endpoints ===
 
     /// Get album by ID
