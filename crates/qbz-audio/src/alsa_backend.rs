@@ -921,6 +921,36 @@ impl AlsaBackend {
                         )));
                     }
 
+                    if matches!(error, super::backend::AlsaDirectError::InvalidParams(_))
+                        && hw_device.contains("Loopback")
+                    {
+                        // snd-aloop: the first side to open sets the rate for
+                        // both. A reader on the capture side (CamillaDSP, as in
+                        // homeaudio's meter-chain) still holds the previous
+                        // track's rate until it notices this side closed - it
+                        // polls, ~0.2 s. Give it that moment, then open at the
+                        // new rate: bit-perfect, instead of resampling to the
+                        // old one.
+                        for i in 1..=12 {
+                            std::thread::sleep(std::time::Duration::from_millis(250));
+                            if let Ok(stream) = super::AlsaDirectStream::new(
+                                &hw_device,
+                                config.sample_rate,
+                                config.channels,
+                            ) {
+                                log::info!(
+                                    "[ALSA Backend] Loopback released, opened at {}Hz on retry {}",
+                                    config.sample_rate,
+                                    i
+                                );
+                                return Some(Ok((stream, direct_mode)));
+                            }
+                        }
+                        log::warn!(
+                            "[ALSA Backend] Loopback still held at another rate after 3 s"
+                        );
+                    }
+
                     // A rate the card does not have goes to plughw like a format
                     // does (see `allows_plughw_fallback`). It used to return None
                     // here for CPAL to resample, and CPAL could not find a card by
