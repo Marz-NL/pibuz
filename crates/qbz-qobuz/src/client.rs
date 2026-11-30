@@ -555,7 +555,14 @@ impl QobuzClient {
             .signed_get(
                 &url,
                 "artistget",
-                &[("artist_id", artist_id.to_string()), ("lang", locale)],
+                // with its albums (newest first, up to 100): the discography
+                // a page shows when nobody wrote a biography
+                &[
+                    ("artist_id", artist_id.to_string()),
+                    ("lang", locale),
+                    ("extra", "albums".to_string()),
+                    ("limit", "100".to_string()),
+                ],
             )
             .await?;
         let status = http_response.status();

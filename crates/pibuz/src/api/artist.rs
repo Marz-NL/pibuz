@@ -34,6 +34,38 @@ pub fn get(state: &ApiState, query: &str) -> Response<Cursor<Vec<u8>>> {
                     "html": html,
                 })
             });
+            // The discography, for when there is no biography: per album its
+            // title, year, label, genre, kind and quality, newest first
+            let mut albums: Vec<serde_json::Value> = a
+                .albums
+                .as_ref()
+                .map(|l| {
+                    l.items
+                        .iter()
+                        .filter_map(|al| serde_json::to_value(al).ok())
+                        .map(|v| {
+                            let date = v["release_date_original"]
+                                .as_str()
+                                .or_else(|| v["dates"]["original"].as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            serde_json::json!({
+                                "title": v["title"],
+                                "date": date,
+                                "year": date.get(..4),
+                                "label": v["label"]["name"],
+                                "genre": v["genre"]["name"],
+                                "type": v["release_type"],
+                                "tracks": v["tracks_count"].as_u64().or(v["track_count"].as_u64()),
+                                "hires": v["hires"],
+                                "bit_depth": v["maximum_bit_depth"],
+                                "sample_rate": v["maximum_sampling_rate"],
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            albums.sort_by(|x, y| y["date"].as_str().cmp(&x["date"].as_str()));
             json(
                 200,
                 serde_json::json!({
@@ -42,6 +74,7 @@ pub fn get(state: &ApiState, query: &str) -> Response<Cursor<Vec<u8>>> {
                     "albums_count": a.albums_count,
                     "image": a.image,
                     "biography": bio,
+                    "albums": albums,
                 }),
             )
         }
