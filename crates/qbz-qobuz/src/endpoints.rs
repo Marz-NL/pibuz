@@ -20,6 +20,9 @@ pub(crate) mod paths {
     // Artist
     pub(crate) const ARTIST_GET: &str = "/artist/get";
 
+    // Favorites (the logged-in user's)
+    pub(crate) const FAVORITE_IDS: &str = "/favorite/getUserFavoriteIds";
+
     // Playlist
     pub(crate) const PLAYLIST_GET: &str = "/playlist/get";
 

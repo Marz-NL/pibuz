@@ -554,6 +554,14 @@ impl<A: FrontendAdapter + Send + Sync + 'static> QbzCore<A> {
         client.get_artist(artist_id).await.map_err(CoreError::Api)
     }
 
+    /// The ids of the tracks the user liked (`/favorite/getUserFavoriteIds`).
+    pub async fn get_favorite_track_ids(&self) -> Result<Vec<u64>, CoreError> {
+        let client = self.client.read().await;
+        let client = client.as_ref().ok_or(CoreError::NotInitialized)?;
+
+        client.get_favorite_track_ids().await.map_err(CoreError::Api)
+    }
+
     // ==================== Event Emission ====================
 
     /// Emit an event to the frontend adapter

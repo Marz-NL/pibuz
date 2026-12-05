@@ -579,6 +579,23 @@ impl QobuzClient {
         Ok(serde_json::from_value(body)?)
     }
 
+    /// The ids of the tracks the user liked (`favorite/getUserFavoriteIds`).
+    pub async fn get_favorite_track_ids(&self) -> Result<Vec<u64>> {
+        let url = endpoints::build_url(paths::FAVORITE_IDS);
+        let http_response = self
+            .signed_get(&url, "favoritegetUserFavoriteIds", &[("limit", "5000".to_string())])
+            .await?;
+        let status = http_response.status();
+        log::debug!("[API] get_favorite_track_ids status={}", status);
+        let body: Value = http_response.json().await?;
+        let Some(tracks) = body.get("tracks").and_then(|t| t.as_array()) else {
+            let preview: String = body.to_string().chars().take(300).collect();
+            return Err(ApiError::ApiResponse(format!("unexpected favorites response ({status}): {preview}")));
+        };
+        // ids come as numbers; a string is read too
+        Ok(tracks.iter().filter_map(|t| t.as_u64().or_else(|| t.as_str()?.parse().ok())).collect())
+    }
+
     // === Get endpoints ===
 
     /// Get album by ID
