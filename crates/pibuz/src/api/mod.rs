@@ -15,6 +15,7 @@
 // diagnosis runs BEFORE the stores/runtime exist), `serve` at boot step 11 — is
 // what keeps the boot order honest.
 pub(crate) mod artist;
+pub(crate) mod favorite;
 pub(crate) mod play;
 pub(crate) mod playback;
 pub(crate) mod queue;
@@ -297,6 +298,7 @@ fn route(state: &ApiState, req: &mut Request) -> Response<Cursor<Vec<u8>>> {
         ("GET", "/api/status") => status::status(state),
         ("GET", "/api/now-playing") => playback::now_playing(state),
         ("GET", "/api/artist") => artist::get(state, &query),
+        ("GET", "/api/favorite") => favorite::get(state, &query),
         ("POST", "/api/playback/play") => playback::play(state),
         ("POST", "/api/playback/pause") => playback::pause(state),
         ("POST", "/api/playback/toggle") => playback::toggle(state),
