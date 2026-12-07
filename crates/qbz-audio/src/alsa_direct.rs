@@ -855,8 +855,27 @@ fn apply_playback_volume(
 ) {
     use alsa::mixer::SelemChannelId::*;
 
+    // homeaudio: the slider is bent through the same perceptual curve as the
+    // software path (crate::volume_curve) and set as a dB level, when the card
+    // reports its control in dB. A raw step was linear in the card's own units:
+    // on a DAC with 1 dB per step, 52% sat near -61 dB and 100% at 0 dB, nothing
+    // like the same slider in software or in Music Assistant.
     let (min, max) = selem.get_playback_volume_range();
-    let target = min + ((max - min) as f32 * volume) as i64;
+    let (db_min, db_max) = selem.get_playback_db_range();
+    if volume > 0.0 && db_max.0 > db_min.0 {
+        let gain = crate::volume_curve::gain_for(volume).max(1e-6);
+        let db = (20.0 * gain.log10()).max(db_min.0 as f32 / 100.0).min(db_max.0 as f32 / 100.0);
+        let mb = alsa::mixer::MilliBel((db * 100.0).round() as i64);
+        log::info!(
+            "[ALSA Direct] Setting hardware volume on {} via '{}': {:.0}% ({:.1} dB)",
+            mixer_device, name, volume * 100.0, db
+        );
+        for channel in &[FrontLeft, FrontRight, FrontCenter, RearLeft, RearRight] {
+            let _ = selem.set_playback_db(*channel, mb, alsa::Round::Floor);
+        }
+        return;
+    }
+    let target = if volume <= 0.0 { min } else { min + ((max - min) as f32 * volume) as i64 };
     log::info!(
         "[ALSA Direct] Setting hardware volume on {} via '{}': {:.0}% (raw: {}/{})",
         mixer_device,
