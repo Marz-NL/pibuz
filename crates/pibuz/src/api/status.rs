@@ -113,6 +113,9 @@ pub(crate) struct AudioStatus {
     /// plain string here so this crate does not depend on the exact qbz-audio
     /// enum shape.
     pub(crate) bit_perfect: Option<String>,
+    /// `audio.alsa_hardware_volume`: the volume is the DAC's own mixer, so the
+    /// samples stay untouched at any level (bit-perfect below 100% too).
+    pub(crate) hardware_volume: bool,
     /// Rate the DECODED STREAM runs at — what the file was encoded at.
     pub sample_rate: Option<u32>,
     pub bit_depth: Option<u32>,
@@ -297,6 +300,7 @@ fn assemble_live(state: &super::ApiState) -> StatusDoc {
             device_present,
             device_open,
             bit_perfect: bitperfect_label(ev.bit_perfect_mode),
+            hardware_volume: settings.as_ref().is_some_and(|s| s.alsa_hardware_volume),
             sample_rate: ev.sample_rate,
             bit_depth: ev.bit_depth,
             output_sample_rate: ev.output_sample_rate,
@@ -531,6 +535,7 @@ mod tests {
                 device_present: true,
                 device_open: false,
                 bit_perfect: None,
+                hardware_volume: false,
                 sample_rate: None,
                 bit_depth: None,
                 output_sample_rate: None,
@@ -715,6 +720,7 @@ mod tests {
             "device_present",
             "device_open",
             "bit_perfect",
+            "hardware_volume",
             "sample_rate",
             "bit_depth",
             "command_in_flight",
