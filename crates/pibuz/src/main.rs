@@ -173,6 +173,7 @@ const HELP_SECTIONS: &[(&str, &[&str])] = &[
         ],
     ),
     ("Queue", &["queue", "shuffle", "repeat"]),
+    ("Library", &["artist"]),
     (
         "Music control",
         &[
