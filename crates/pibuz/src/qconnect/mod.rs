@@ -597,6 +597,16 @@ impl DaemonQconnectService {
             );
             return;
         }
+        // A session saved by a previous run (session.json): its streaming
+        // credential goes on the client as a handoff's would, but without
+        // arming the handoff's renderer join, so joining it again doesn't take
+        // over what plays.
+        if let Some(tokens) = pairing::valid_ws_tokens(&self.pairing_store) {
+            if let Some(client) = self.runtime.core().client().read().await.clone() {
+                client.set_bearer_api_token(tokens.api_jwt.clone()).await;
+                pairing::mark_api_in_use(&self.pairing_store, &tokens);
+            }
+        }
 
         let schedule: [u64; 4] = [2_000, 5_000, 15_000, 30_000];
         for attempt in 0..=schedule.len() {
@@ -847,7 +857,7 @@ pub(crate) fn start(
         shared,
         data_root: settings_root.clone(),
         custom_device_name: Arc::new(tokio::sync::RwLock::new(custom_name)),
-        pairing_store: Arc::new(std::sync::Mutex::new(None)),
+        pairing_store: Arc::new(std::sync::Mutex::new(pairing::load_persisted(&settings_root))),
         ops: Mutex::new(()),
         takeover_task: std::sync::Mutex::new(None),
         handoff_join_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -872,6 +882,7 @@ pub(crate) fn start(
                 tokio::runtime::Handle::current(),
             ) {
                 Ok(handle) => {
+                    pairing::spawn_persist(service.pairing_store(), settings_root.clone());
                     let refresh = pairing::spawn_token_refresh(Arc::clone(&service));
                     (Some(handle), Some(refresh), Some(port))
                 }

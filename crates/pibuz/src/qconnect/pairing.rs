@@ -23,9 +23,11 @@
 //! alive past their expiry. When it cannot — the api credential expires or is
 //! refused — `retire_dead_pairing` drops the session rather than leave a
 //! connected-looking device that 401s every play.
-//! Tokens are never persisted (a daemon restart just waits for the next
-//! handoff POST) and never logged (registered with the qbz-log redactor on
-//! receipt and on every refresh).
+//! Tokens are kept in `session.json` in the data root (0600, rewritten on every
+//! handoff and refresh, removed when they are dropped), so a daemon restart
+//! joins the same session again instead of waiting for the next handoff POST
+//! (homeaudio); expired ones are not used. They are never logged (registered
+//! with the qbz-log redactor on receipt, on every refresh and when read back).
 //!
 //! This is a SEPARATE tiny_http listener from the `/api` control plane: the
 //! Qobuz app is an unauthenticated LAN client, so it must not be subject to
@@ -114,8 +116,118 @@ impl std::fmt::Debug for PairingTokens {
 }
 
 /// Last handed-over tokens, shared between the pairing listener (writer) and
-/// the connect/reconnect paths (readers). In-memory only — see module doc.
+/// the connect/reconnect paths (readers). Mirrored to `session.json` by
+/// [`spawn_persist`] — see module doc.
 pub(crate) type PairingStore = Arc<StdMutex<Option<PairingTokens>>>;
+
+const SESSION_FILE: &str = "session.json";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PersistedTokens {
+    session_id: String,
+    ws_jwt: String,
+    ws_exp: u64,
+    ws_issued_ms: u64,
+    ws_endpoint: String,
+    api_jwt: Option<String>,
+    api_exp: u64,
+    api_issued_ms: u64,
+}
+
+/// The tokens a previous run left in `session.json`, if their WS credential is
+/// still live; an expired or unreadable file is removed. Read once, at boot.
+pub(crate) fn load_persisted(root: &std::path::Path) -> Option<PairingTokens> {
+    let path = root.join(SESSION_FILE);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let Ok(p) = serde_json::from_str::<PersistedTokens>(&text) else {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    };
+    qbz_log::register_secret(p.ws_jwt.clone());
+    if let Some(api) = &p.api_jwt {
+        qbz_log::register_secret(api.clone());
+    }
+    let tokens = PairingTokens {
+        session_id: p.session_id,
+        ws_jwt: p.ws_jwt,
+        ws_exp: p.ws_exp,
+        ws_issued_ms: p.ws_issued_ms,
+        ws_endpoint: p.ws_endpoint,
+        api_jwt: p.api_jwt,
+        api_exp: p.api_exp,
+        api_issued_ms: p.api_issued_ms,
+        api_in_use_since: None,
+        api_renewed_on_suspicion: false,
+    };
+    if !tokens.ws_token_live(now_secs()) {
+        log::info!("[QConnect/Pairing] the saved session has expired; not using it");
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    log::info!(
+        "[QConnect/Pairing] joining the saved session again ({}…)",
+        tokens.session_id.chars().take(8).collect::<String>()
+    );
+    Some(tokens)
+}
+
+/// Writes the store to `session.json` whenever its credentials change (a
+/// handoff, a refresh) and removes the file when the store empties, checking
+/// every few seconds. A plain thread: it only ever takes the std mutex briefly.
+pub(crate) fn spawn_persist(store: PairingStore, root: std::path::PathBuf) {
+    let _ = std::thread::Builder::new()
+        .name("pairing-persist".into())
+        .spawn(move || {
+            let path = root.join(SESSION_FILE);
+            let key = |t: &PairingTokens| {
+                format!("{}|{}|{}|{}|{}", t.session_id, t.ws_jwt, t.ws_exp, t.api_jwt.as_deref().unwrap_or(""), t.api_exp)
+            };
+            let mut last: Option<String> = store.lock().ok().and_then(|g| g.as_ref().map(key));
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                let snap = match store.lock() {
+                    Ok(g) => g.clone(),
+                    Err(_) => continue,
+                };
+                let now = snap.as_ref().map(key);
+                if now == last {
+                    continue;
+                }
+                match &snap {
+                    Some(t) => {
+                        let p = PersistedTokens {
+                            session_id: t.session_id.clone(),
+                            ws_jwt: t.ws_jwt.clone(),
+                            ws_exp: t.ws_exp,
+                            ws_issued_ms: t.ws_issued_ms,
+                            ws_endpoint: t.ws_endpoint.clone(),
+                            api_jwt: t.api_jwt.clone(),
+                            api_exp: t.api_exp,
+                            api_issued_ms: t.api_issued_ms,
+                        };
+                        if let Err(e) = write_private(&path, &serde_json::to_string(&p).unwrap_or_default()) {
+                            log::warn!("[QConnect/Pairing] could not save the session: {e}");
+                            continue;
+                        }
+                    }
+                    None => {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+                last = now;
+            }
+        });
+}
+
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let tmp = path.with_extension("json.new");
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, path)
+}
 
 fn now_secs() -> u64 {
     now_ms() / 1000
